@@ -4475,7 +4475,7 @@ const normalType=t=>({'consult':'초기','iap':'IAP','leave':'연차','field':'�
 const minute=t=>{const x=String(t||'09:00').split(':').map(Number);return x[0]*60+x[1]};
 const timeFrom=n=>pad(Math.floor(n/60))+':'+pad(n%60);
 const addMinutes=(t,n)=>timeFrom(minute(t)+n);
-const typeClass=e=>e.trip||e.type==='출장'?'trip':(TYPES.find(x=>x[0]===e.type)||['',isConsultEvent(e)?'service':'other'])[1];
+const typeClass=e=>e.trip||e.type==='출장'?'trip':isLeavePrintEvent(e)?'leave':(TYPES.find(x=>x[0]===e.type)||['',isConsultEvent(e)?'service':'other'])[1];
 const printMasked=(title)=>{let a=[...String(title||'').trim()];if(a.length===2)return a[0]+'*';if(a.length<2)return title;return a[0]+'*'.repeat(a.length-2)+a.at(-1)};
 const showName=(e,printed)=>isConsultEvent(e)&&printed?printMasked(e.title):e.title;
 const isFridayClosed=(date,time)=>parseDate(date).getDay()===5&&minute(time)>=12*60;
@@ -4526,8 +4526,11 @@ function refreshEmployees(suggest){const c=currentCenter(),list=employees(c);set
 function savePreferences(){try{localStorage.setItem(PREF,JSON.stringify({center:currentCenter(),owner:currentOwner(),view:currentView,weeks:weekCount}))}catch{}}
 function allEventsFor(date){return model.events.filter(e=>e.date===date&&e.center===currentCenter())}
 function employeeEventsFor(date){return allEventsFor(date).filter(e=>e.owner===currentOwner())}
-function isLeaveOverviewEvent(e){return isWorkEvent(e)&&['연차','반차','2시간 연차','반반차','시차','외부교육'].includes(e.type)}
-function teamEventsFor(date){return allEventsFor(date).filter(isLeaveOverviewEvent)}
+// Keep the leave overview aligned with the day/print leave classifier.
+function isLeaveOverviewEvent(e){return isLeavePrintEvent(e)||(isWorkEvent(e)&&['시차','외부교육'].includes(e.type))}
+function teamEventsFor(date){
+ return allEventsFor(date).filter(isLeaveOverviewEvent).map(e=>isLeavePrintEvent(e)&&!isWorkEvent(e)?{...e,kind:'work',title:e.type,memo:''}:e);
+}
 function sharedNotices(date){return model.notices.filter(n=>n.date===date&&(n.center==='all'||n.center===currentCenter()))}
 function shortNotices(date){return sharedNotices(date).map(n=>`${n.type}: ${n.title}`)}
 function printSharedNotes(){const isWeek=currentView==='personalWeek',isDay=currentView==='teamDay',day=dateKey(focusDate),dates=isWeek?Array.from({length:5},(_,i)=>dateKey(addDays(monday(focusDate),i))):isDay?[day]:[];
@@ -4672,7 +4675,7 @@ function workSlots(date){return isClosedDay(date)?[]:slots().filter(t=>!isFriday
 function coveredSlots(e,date){return workSlots(date).filter(t=>matchingAt(e,t))}
 function leaveDuration(e){if(e.allDay)return workSlots(e.date).length*30;return coveredSlots(e,e.date).length*30}
 function durationLabel(mins){const n=mins/60;return (Number.isInteger(n)?String(n):n.toFixed(1))+'시간'}
-function dayMetrics(list,date){const consultations=list.filter(e=>isConsultEvent(e)).length,leaveSet=new Set();for(const e of list.filter(e=>['연차','반차','2시간 연차','반반차'].includes(e.type))){for(const t of coveredSlots(e,date))leaveSet.add(t)}return {consultations,leaveMinutes:leaveSet.size*30}}
+function dayMetrics(list,date){const consultations=list.filter(e=>isConsultEvent(e)).length,leaveSet=new Set();for(const e of list.filter(isLeavePrintEvent)){for(const t of coveredSlots(e,date))leaveSet.add(t)}return {consultations,leaveMinutes:leaveSet.size*30}}
 function monthTotals(){let consultations=0,leaveMinutes=0;const y=focusDate.getFullYear(),m=focusDate.getMonth();for(let d=1;d<=new Date(y,m+1,0).getDate();d++){const date=dateKey(new Date(y,m,d)),stat=dayMetrics(employeeEventsFor(date),date);consultations+=stat.consultations;leaveMinutes+=stat.leaveMinutes}return {consultations,leaveMinutes}}
 // 시차는 휴가 시간이 아니라 조정된 출근시간을 표시한다.
 function shiftArrivalLabel(e){
@@ -4768,7 +4771,7 @@ function mobileMonthCalendar(team=false){
 
 function monthCalendar(team=false){const y=focusDate.getFullYear(),m=focusDate.getMonth(),first=new Date(y,m,1),start=monday(first),end=new Date(y,m+1,0),lastMon=monday(end),weeks=Math.round((lastMon-start)/604800000)+1;let h=`<div class="monthgrid" style="--weekcount:${weeks}">`+['월','화','수','목','금'].map(v=>`<div class="monthhead">${v}</div>`).join('');for(let w=0;w<weeks;w++){for(let i=0;i<5;i++){const d=addDays(start,w*7+i),inMonth=d.getMonth()===m,date=dateKey(d);if(!inMonth){h+='<div class="monthday dim" aria-hidden="true"></div>';continue}const tags=holidays(date),friday=d.getDay()===5,blocked=isClosedDay(date),arr=team?teamEventsFor(date):employeeEventsFor(date);h+=`<div class="monthday ${tags.length?'holiday':''} ${!team&&blocked?'closed-day':''}" data-date="${date}" title="${date} ${team?'센터 직원 일정 요약 보기':blocked?'휴무일 · 개인 일정 등록 불가':'내 하루 일정 등록'}"><div class="daytop"><span class="dayno ${tags.length?'red':''}">${d.getDate()}</span>${tags.map(x=>`<span class="tag">${escapeHtml(x)}</span>`).join('')}${friday?'<span class="tag" style="color:#496b88;background:#e7f1f9">오전근무</span>':''}</div>`;for(const n of (team?[]:sharedNotices(date)))h+=`<div class="month-note" title="${escapeHtml(n.memo||n.title)}">📌 ${escapeHtml(n.type)} · ${escapeHtml(n.title)}</div>`;
 if(team){const labels=teamLabels(arr,date);h+=labels.length?labels.join(''):'<span class="empty-hint">등록된 근무 일정 없음</span>'}
-else{const x=dayMetrics(arr,date);if(x.consultations)h+=`<div class="metric metric-consult">상담 <span class="count">${x.consultations}건</span></div>`;if(x.leaveMinutes)h+=`<div class="metric metric-leave">연차 <span class="count">${durationLabel(x.leaveMinutes)}</span></div>`;const others=[...new Set(arr.filter(e=>!isConsultEvent(e)&&!['연차','반차','2시간 연차','반반차'].includes(e.type)).map(e=>e.type))];for(const x of others)h+=`<div class="mini-detail">${escapeHtml(x)}</div>`;if(!arr.length)h+=blocked?'<span class="closed-hint">휴무 · 일정 등록 불가</span>':'<span class="empty-hint">클릭하여 하루 일정 등록</span>'}
+else{const x=dayMetrics(arr,date);if(x.consultations)h+=`<div class="metric metric-consult">상담 <span class="count">${x.consultations}건</span></div>`;if(x.leaveMinutes)h+=`<div class="metric metric-leave">연차 <span class="count">${durationLabel(x.leaveMinutes)}</span></div>`;const others=[...new Set(arr.filter(e=>!isConsultEvent(e)&&!isLeavePrintEvent(e)).map(e=>e.type))];for(const x of others)h+=`<div class="mini-detail">${escapeHtml(x)}</div>`;if(!arr.length)h+=blocked?'<span class="closed-hint">휴무 · 일정 등록 불가</span>':'<span class="empty-hint">클릭하여 하루 일정 등록</span>'}
 h+='</div>'}}return h+'</div>'}
 
 function mobileSwipeTargetDate(date,step){
@@ -5726,8 +5729,7 @@ window.GoodJobCalendarWorkspace={
   else for(let day=1;day<=new Date(focusDate.getFullYear(),focusDate.getMonth()+1,0).getDate();day++)dates.push(dateKey(new Date(focusDate.getFullYear(),focusDate.getMonth(),day)));
   const source=day=>currentView==='teamLeave'?teamEventsFor(day):team?allEventsFor(day):employeeEventsFor(day);
   const period=dates.flatMap(source),groups=dates.flatMap(day=>teamDayGroups(source(day),day));
-  const isLeave=t=>['연차','반차','2시간 연차','반반차'].includes(t);
-  const leaveMinutes=dates.reduce((sum,day)=>{const occupied=new Set();for(const e of source(day).filter(e=>isWorkEvent(e)&&isLeave(e.type)))for(const time of coveredSlots(e,day))occupied.add(e.owner+'|'+time);return sum+occupied.size*30;},0);
+  const leaveMinutes=dates.reduce((sum,day)=>{const occupied=new Set();for(const e of source(day).filter(isLeavePrintEvent))for(const time of coveredSlots(e,day))occupied.add(e.owner+'|'+time);return sum+occupied.size*30;},0);
   const employeesShown=new Set(groups.map(g=>g.owner)).size;
   const miniMonth=/^\d{4}-(0[1-9]|1[0-2])$/.test(month||'')?month:date.slice(0,7),[year,mon]=miniMonth.split('-').map(Number),dots={};
   for(let day=1;day<=new Date(year,mon,0).getDate();day++){const key=miniMonth+'-'+pad(day),n=source(key).length;if(n)dots[key]=n;}
