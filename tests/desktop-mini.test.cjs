@@ -69,10 +69,15 @@ const fake={
  dateKey:d=>[d.getFullYear(),String(d.getMonth()+1).padStart(2,'0'),String(d.getDate()).padStart(2,'0')].join('-'),
  isClosedDay:()=>false,slots:()=>['09:00','09:30'],minute:t=>Number(t.slice(0,2))*60+Number(t.slice(3)),
  withinSameDay:()=>true,matchingAt:(e,t)=>e.time===t,
- quickParse:()=>({error:'테스트 오류'}),isConsultEvent:e=>e.type==='초기',console,
+ quickParse:()=>({error:'테스트 오류'}),console,
  window:{}
 };
-vm.runInNewContext(html.slice(a,b+3),fake);
+// The bridge uses the application's real source classifiers. Load their dependencies
+// alongside the extracted bridge; do not substitute a test-owned classifier.
+const kindStart=html.indexOf('const TYPES='),kindEnd=html.indexOf('const HOL=',kindStart);
+const leaveStart=html.indexOf('const isLeavePrintEvent='),leaveEnd=html.indexOf('\n',leaveStart);
+assert(kindStart>0&&kindEnd>kindStart&&leaveStart>0&&leaveEnd>leaveStart,'calendar classification source isolated');
+vm.runInNewContext(html.slice(kindStart,kindEnd)+'\n'+html.slice(leaveStart,leaveEnd)+'\n'+html.slice(a,b+3),fake);
 const api=fake.window.goodjobMiniBridge;
 assert(api,'mini bridge exists');
 const snap=api.snapshot();
@@ -89,6 +94,20 @@ assert.equal(other.memo,undefined,'other staff memo withheld');
 assert(!JSON.stringify(snap.teamEvents).includes('비밀 내담자'),'other staff identity never reaches mini DOM');
 assert.deepEqual(Array.from(api.times('2099-10-12')),['09:30'],'other staff bookings do not block own free slot');
 assert.deepEqual(Array.from(api.times('2099-10-13')),['09:00','09:30']);
+// Add legacy contradictory categories only after the existing reservation/time assertions.
+fake.model.events.push(
+ {id:'legacy-own-leave',center:'북부센터',owner:'상담사A',date:'2099-10-14',type:'연차',kind:'consult',title:'합성 연차',allDay:true},
+ {id:'legacy-other-leave',center:'북부센터',owner:'상담사B',date:'2099-10-14',type:'2시간 연차',kind:'consult',title:'합성 민감 제목',readonly:true}
+);
+const leaveSnap=api.snapshot();
+assert.equal(leaveSnap.events.find(e=>e.id==='legacy-own-leave').kind,'work','legacy leave does not raise counseling count');
+const otherLeave=leaveSnap.teamEvents.find(e=>e.owner==='상담사B'&&e.date==='2099-10-14');
+assert(otherLeave&&otherLeave.readonly,'another staff leave stays read-only');
+assert.equal(otherLeave.kind,'work','legacy leave is not a consultation');
+assert.equal(otherLeave.arrivalEventId,null,'leave cannot be checked in as a client appointment');
+assert.equal(otherLeave.id,null,'other staff editable id remains withheld');
+assert.equal(otherLeave.title,'2시간 연차','other staff leave displays only public category');
+assert(!JSON.stringify(leaveSnap.teamEvents).includes('합성 민감 제목'),'legacy leave retains other staff privacy');
 fake.cloud.needsSave=true;
 api.refresh().then(()=>{throw Error('must refuse refresh while local writes are pending')}).catch(error=>{
  assert.match(error.message,/미전송 일정/);

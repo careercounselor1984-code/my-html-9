@@ -3,7 +3,7 @@ const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const html = fs.readFileSync('index.html', 'utf8');
 const start = html.indexOf("const ENERGY_POPUP_LOG_KEY='goodjob_energy_popup_once_per_visit_v1'");
-const end = html.indexOf('/* Alert bridge to the trusted organization', start);
+const end = html.indexOf('/* Alert bridge to the explicitly trusted organization counseling journal origins.', start);
 assert(start>=0&&end>start, 'energy notification helper exists');
 const source = html.slice(start,end);
 const store = new Map();
