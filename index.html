@@ -4431,6 +4431,10 @@ const CUSTOM_TYPE='__custom__';
 const eventKind=e=>e.kind==='consult'||e.kind==='work'?e.kind:SERVICES.has(e.type)?'consult':'work';
 const isConsultEvent=e=>eventKind(e)==='consult';
 const isWorkEvent=e=>eventKind(e)==='work';
+// Display-only correction for legacy leave records with conflicting categories. No persisted category is changed.
+const isCalendarLeaveConflict=e=>isConsultEvent(e)&&isLeavePrintEvent(e);
+const isCalendarConsult=e=>isConsultEvent(e)&&!isLeavePrintEvent(e);
+const isCalendarWork=e=>isWorkEvent(e)||isLeavePrintEvent(e);
 // 시차는 출근시간 정보이며 상담·연차 시간대를 점유하지 않는다.
 const isShiftEvent=e=>isWorkEvent(e)&&e.type==='시차';
 const HOL={'2026-01-01':'신정','2026-02-16':'설날 연휴','2026-02-17':'설날','2026-02-18':'설날 연휴','2026-03-01':'삼일절','2026-03-02':'대체공휴일','2026-05-01':'노동절','2026-05-05':'어린이날','2026-05-24':'부처님오신날','2026-05-25':'대체공휴일','2026-06-03':'지방선거일','2026-06-06':'현충일','2026-07-17':'제헌절','2026-08-15':'광복절','2026-08-17':'대체공휴일','2026-09-24':'추석 연휴','2026-09-25':'추석','2026-09-26':'추석 연휴','2026-10-03':'개천절','2026-10-05':'대체공휴일','2026-10-09':'한글날','2026-12-25':'성탄절'};
@@ -4561,13 +4565,13 @@ function personalDay(dayOverride){
  h+=`<div class="agenda-head"><div><strong>${escapeHtml(date)} · ${['일','월','화','수','목','금','토'][parseDate(date).getDay()]}요일</strong><small>${escapeHtml(currentOwner())} 상담사 일정${shift?' · 시차 '+escapeHtml(shift):''}</small></div><button type="button" class="agenda-today" data-agenda-today>오늘로 이동</button></div>`;
  if(off.length){h+=`<div class="agenda-closed">🔒 ${escapeHtml(off.join(' · '))} · 상담 등록은 기본 차단. 실제 근무는 연장·휴일근무 버튼으로 등록해요.</div>`;h+=entries.filter(e=>e.specialWork).map(e=>`<button type="button" class="agenda-event" data-agenda-edit="${escapeHtml(e.id)}">${escapeHtml(e.time+' · '+e.type+' · '+e.title)}</button>`).join('');return h+'</div>'}
  const filled=new Set();for(const ev of entries)for(const t of available)if(matchingAt(ev,t))filled.add(t);
- const consultCount=entries.filter(isConsultEvent).length,workCount=entries.filter(isWorkEvent).length;
+ const consultCount=entries.filter(isCalendarConsult).length,workCount=entries.filter(isCalendarWork).length;
  h+=`<div class="agenda-stats"><span>상담 <b>${consultCount}건</b></span><span>근무·외부 <b>${workCount}건</b></span><span>예약 가능 <b>${available.filter(t=>!filled.has(t)).length}칸</b></span></div>`;
  h+=`<div class="mobile-compact-agenda">`+(entries.length?entries.map(ev=>`<button type="button" class="mobile-compact-item" data-agenda-edit="${escapeHtml(ev.id)}"><span>${escapeHtml(isShiftEvent(ev)?'시차 '+shiftArrivalLabel(ev):ev.allDay?'종일':ev.time)}</span><strong>${escapeHtml(ev.title||ev.type)}</strong><small>${escapeHtml(ev.type)}${ev.handoffFrom?' · ↪ 인계받음 ('+escapeHtml(ev.handoffFrom)+')':''}</small></button>`).join(""):`<div class="mobile-empty-agenda"><b>등록된 일정이 없어요</b><small>아래 빠른 예약으로 상담을 추가할 수 있어요.</small></div>`)+`</div>`;
  h+=`<div class="agenda-items">`;
  for(const t of available){const starting=entries.filter(ev=>!ev.allDay&&ev.time===t||(ev.allDay&&t===available[0]));const continuing=entries.some(ev=>matchingAt(ev,t)&&!starting.includes(ev));
  h+=`<div class="agenda-line"><span class="agenda-time">${t}</span><div class="agenda-actions">`;
- for(const ev of starting){const label=isConsultEvent(ev)?'상담':'개인 일정';h+=`<button type="button" class="agenda-event agenda-${typeClass(ev)}" data-agenda-edit="${escapeHtml(ev.id)}"><small>${escapeHtml(label+' · '+ev.type+(ev.trip&&isConsultEvent(ev)?' · 출장상담':''))}</small><b><span class="screen-only">${escapeHtml(ev.title)}</span><span class="print-only">${escapeHtml(isConsultEvent(ev)?printMasked(ev.title):ev.title)}</span></b>${ev.allDay?'<span>하루 전체</span>':''}</button>`}
+ for(const ev of starting){const label=isCalendarConsult(ev)?'상담':'개인 일정';h+=`<button type="button" class="agenda-event agenda-${typeClass(ev)}" data-agenda-edit="${escapeHtml(ev.id)}"><small>${escapeHtml(label+' · '+ev.type+(ev.trip&&isConsultEvent(ev)?' · 출장상담':''))}</small><b><span class="screen-only">${escapeHtml(ev.title)}</span><span class="print-only">${escapeHtml(isConsultEvent(ev)?printMasked(ev.title):ev.title)}</span></b>${ev.allDay?'<span>하루 전체</span>':''}</button>`}
  if(!starting.length&&!continuing)h+=`<button type="button" class="agenda-empty" data-agenda-add="${date}" data-agenda-time="${t}">＋ 상담 등록</button>`;
  if(!starting.length&&continuing)h+=`<div class="agenda-continue">진행 중인 일정</div>`;
  h+='</div></div>'}
@@ -4576,10 +4580,10 @@ function personalDay(dayOverride){
 function mobileWeekContent(targetDate){
  const start=monday(targetDate),days=Array.from({length:5},(_,i)=>dateKey(addDays(start,i))),names=['월','화','수','목','금'];
  const chosen=dateKey(targetDate),active=days.includes(chosen)?chosen:days[0];
- const buttons=days.map((day,i)=>{const count=employeeEventsFor(day).filter(isConsultEvent).length;
+ const buttons=days.map((day,i)=>{const count=employeeEventsFor(day).filter(isCalendarConsult).length;
   return `<button type="button" class="week-day ${day===active?'active':''}" data-week-day="${day}" aria-pressed="${day===active}" aria-label="${day} ${names[i]}요일 상담 ${count}건"><b>${names[i]}</b><strong>${Number(day.slice(8))}</strong><small>${isClosedDay(day)?'휴무':count+'건'}</small></button>`;
  }).join('');
- const mobile=`<div class="mobile-week"><div class="mobile-week-intro"><b>이번 주 일정</b><small>← 좌우로 밀어 날짜 이동 →</small></div><div class="mobile-week-tabs">${buttons}</div><div class="mobile-week-date">${active.slice(5).replace('-','/')} ${names[days.indexOf(active)]}요일 · 상담 ${employeeEventsFor(active).filter(isConsultEvent).length}건</div>${personalDay(active)}</div>`;
+ const mobile=`<div class="mobile-week"><div class="mobile-week-intro"><b>이번 주 일정</b><small>← 좌우로 밀어 날짜 이동 →</small></div><div class="mobile-week-tabs">${buttons}</div><div class="mobile-week-date">${active.slice(5).replace('-','/')} ${names[days.indexOf(active)]}요일 · 상담 ${employeeEventsFor(active).filter(isCalendarConsult).length}건</div>${personalDay(active)}</div>`;
  return mobile;
 }
 function personalWeek(){
@@ -4616,7 +4620,7 @@ function personalWeek(){
 }
 function teamDay(){
  const date=dateKey(focusDate),names=employees(currentCenter()),events=allEventsFor(date),daySlots=slots();
- const consultCount=events.filter(isConsultEvent).length,workCount=events.filter(isWorkEvent).length;
+ const consultCount=events.filter(isCalendarConsult).length,workCount=events.filter(isCalendarWork).length;
  let h='<div class="team-day-overview"><div class="team-day-overview-title"><span class="team-day-marker">센터 전체</span><strong>시간대별 상담 현황</strong></div><div class="team-day-metrics"><span>상담 예약 <b>'+consultCount+'건</b></span><span>상담사 <b>'+names.length+'명</b></span><span>근무·외부 일정 <b>'+workCount+'건</b></span></div></div>';
  if(names.length>2)h+='<p class="team-day-swipe-tip">↔ 좌우로 밀어 다른 상담사 보기</p>';
  h+='<table class="timetable team-day-table" style="--staff-count:'+names.length+';min-width:'+Math.max(690,82+names.length*160)+'px" aria-label="센터 일일 상담 일정표"><thead><tr><th scope="col">시간</th>'+names.map(n=>{const shift=events.filter(e=>e.owner===n&&isShiftEvent(e)).map(shiftArrivalLabel).join(' / ');return '<th scope="col">'+escapeHtml(n)+(shift?'<small>시차 '+escapeHtml(shift)+'</small>':'')+'</th>'}).join('')+'</tr></thead><tbody>';
@@ -4675,7 +4679,7 @@ function workSlots(date){return isClosedDay(date)?[]:slots().filter(t=>!isFriday
 function coveredSlots(e,date){return workSlots(date).filter(t=>matchingAt(e,t))}
 function leaveDuration(e){if(e.allDay)return workSlots(e.date).length*30;return coveredSlots(e,e.date).length*30}
 function durationLabel(mins){const n=mins/60;return (Number.isInteger(n)?String(n):n.toFixed(1))+'시간'}
-function dayMetrics(list,date){const consultations=list.filter(e=>isConsultEvent(e)).length,leaveSet=new Set();for(const e of list.filter(isLeavePrintEvent)){for(const t of coveredSlots(e,date))leaveSet.add(t)}return {consultations,leaveMinutes:leaveSet.size*30}}
+function dayMetrics(list,date){const consultations=list.filter(isCalendarConsult).length,leaveSet=new Set();for(const e of list.filter(isLeavePrintEvent)){for(const t of coveredSlots(e,date))leaveSet.add(t)}return {consultations,leaveMinutes:leaveSet.size*30}}
 function monthTotals(){let consultations=0,leaveMinutes=0;const y=focusDate.getFullYear(),m=focusDate.getMonth();for(let d=1;d<=new Date(y,m+1,0).getDate();d++){const date=dateKey(new Date(y,m,d)),stat=dayMetrics(employeeEventsFor(date),date);consultations+=stat.consultations;leaveMinutes+=stat.leaveMinutes}return {consultations,leaveMinutes}}
 // 시차는 휴가 시간이 아니라 조정된 출근시간을 표시한다.
 function shiftArrivalLabel(e){
@@ -4899,6 +4903,7 @@ function updateCustomTypeField(){
 function openEditor(date,time,eventId,owner,mode='consult',special=false){
  if(cloud.active && eventId && model.events.some(e=>e.id===eventId&&e.readonly)){alert('다른 상담사의 일정은 조회만 가능해요.');return}
  if(currentView==='teamLeave'||currentView==='teamDay')return;
+ if(eventId&&model.events.some(e=>e.id===eventId&&isCalendarLeaveConflict(e))){alert('기존 연차의 근무 구분이 일치하지 않습니다. 원본을 확인해야 하므로 수정은 보류합니다.');return}
  $('fperson').dataset.manualType='';$('fperson').dataset.autoType='';
  editing=eventId||null;const e=eventId?model.events.find(x=>x.id===eventId):newDefault(date,time,owner);if(!e)return;if(isClosedDay(e.date,e.center)&&!(eventId&&(e.specialWork||cloud.saveIssue))&&!(mode==='work'&&special)){closedDayAlert(e.date,e.center);return}
  editorMode=eventId?eventKind(e):mode;
@@ -5087,7 +5092,8 @@ function renderQuickExisting(){
 }
 function teamDayGroups(events,date){
  const owners=new Map();
- for(const e of events.filter(e=>isWorkEvent(e))){
+ for(const event of events.filter(isCalendarWork)){
+  const e=isCalendarLeaveConflict(event)?{...event,kind:'work',title:event.type,memo:''}:event;
   const owner=e.owner||'미배정';if(!owners.has(owner))owners.set(owner,new Map());
   const types=owners.get(owner),key=e.type+(e.trip?'|출장':'');
   if(!types.has(key))types.set(key,{type:e.type,trip:!!e.trip,items:[]});
@@ -5625,13 +5631,13 @@ window.goodjobMiniBridge={
    error:!!status?.classList.contains('error'),
    events:model.events.filter(e=>e.center===center&&e.owner===name&&!e.readonly).map(e=>({
     id:e.id,date:e.date,time:e.time||'09:00',end:e.end||'',type:e.type||'',title:e.title||'',
-    allDay:!!e.allDay,owner:name,kind:isConsultEvent(e)?'consult':'work'
+    allDay:!!e.allDay,owner:name,kind:isCalendarConsult(e)?'consult':'work'
    })),
    // Staff at the same center are already restricted and masked by schedule_get_snapshot.
    // Never expose another employee's client name, memo, participantId or editable id.
    teamEvents:model.events.filter(e=>e.center===center&&e.owner).map(e=>{
     const mine=e.owner===name&&!e.readonly;
-    const consult=isConsultEvent(e);
+    const consult=isCalendarConsult(e);
     return {id:mine?e.id:null,owner:e.owner,date:e.date,time:e.time||'09:00',
      end:e.end||'',type:e.type||'',allDay:!!e.allDay,kind:consult?'consult':'work',
      title:mine?(e.title||e.type||'일정'):(consult?'상담 예약':(e.type||'근무 일정')),
@@ -5734,11 +5740,11 @@ window.GoodJobCalendarWorkspace={
   const miniMonth=/^\d{4}-(0[1-9]|1[0-2])$/.test(month||'')?month:date.slice(0,7),[year,mon]=miniMonth.split('-').map(Number),dots={};
   for(let day=1;day<=new Date(year,mon,0).getDate();day++){const key=miniMonth+'-'+pad(day),n=source(key).length;if(n)dots[key]=n;}
   return {authenticated:true,view:currentView,date,today:dateKey(new Date()),center:currentCenter(),owner:currentOwner(),role:cloud.identity.role,team,dates,dots,month:miniMonth,closed:closedDayReasons(date),aux:sharedState.open||executiveState.open,
-   metrics:{consultations:period.filter(isConsultEvent).length,workGroups:groups.reduce((n,g)=>n+g.labels.length,0),leaveMinutes,employees:employeesShown},
-   entries:source(date).map(e=>({id:e.id,date:e.date,time:e.time||'',end:e.end||'',allDay:!!e.allDay,title:showName(e,false),owner:e.owner||'',type:e.type,category:typeClass(e),consult:isConsultEvent(e),editable:!team&&!e.readonly&&e.owner===cloud.identity.name&&e.center===cloud.identity.center})).sort((a,b)=>String(a.time).localeCompare(String(b.time))),
+   metrics:{consultations:period.filter(isCalendarConsult).length,workGroups:groups.reduce((n,g)=>n+g.labels.length,0),leaveMinutes,employees:employeesShown},
+   entries:source(date).map(e=>({id:e.id,date:e.date,time:e.time||'',end:e.end||'',allDay:!!e.allDay,title:showName(e,false),owner:e.owner||'',type:e.type,category:typeClass(e),consult:isCalendarConsult(e),editable:!team&&!e.readonly&&e.owner===cloud.identity.name&&e.center===cloud.identity.center})).sort((a,b)=>String(a.time).localeCompare(String(b.time))),
    workGroups:teamDayGroups(source(date),date).map(g=>({owner:g.owner,labels:g.labels.map(x=>({type:x.type,text:teamGroupLabel(x),category:typeClass(x)}))}))};
  },
- bandEntries(){if(!cloud.active||!cloud.identity||!['personalWeek','teamDay'].includes(currentView))return {events:[],slots:[]};const team=currentView==='teamDay',days=team?[dateKey(focusDate)]:this.snapshot().dates;return {slots:slots(),events:days.filter(day=>!isClosedDay(day)).flatMap(day=>(team?allEventsFor(day):employeeEventsFor(day)).filter(e=>!isShiftEvent(e)).map(e=>({id:e.id,date:e.date,owner:e.owner,type:e.type,title:showName(e,false),memo:e.memo||'',trip:!!e.trip,specialWork:!!e.specialWork,readonly:!!e.readonly,allDay:!!e.allDay,time:e.allDay?'09:00':e.time||'09:00',end:parseDate(day).getDay()===5&&minute(e.end||(e.allDay?'18:00':addMinutes(e.time||'09:00',30)))>720?'12:00':e.end||(e.allDay?'18:00':addMinutes(e.time||'09:00',30)),work:isWorkEvent(e),category:typeClass(e),editable:!team&&!e.readonly&&e.owner===cloud.identity.name&&e.center===cloud.identity.center}))) }},
+ bandEntries(){if(!cloud.active||!cloud.identity||!['personalWeek','teamDay'].includes(currentView))return {events:[],slots:[]};const team=currentView==='teamDay',days=team?[dateKey(focusDate)]:this.snapshot().dates;return {slots:slots(),events:days.filter(day=>!isClosedDay(day)).flatMap(day=>(team?allEventsFor(day):employeeEventsFor(day)).filter(e=>!isShiftEvent(e)).map(e=>({id:e.id,date:e.date,owner:e.owner,type:e.type,title:showName(e,false),memo:e.memo||'',trip:!!e.trip,specialWork:!!e.specialWork,readonly:!!e.readonly,allDay:!!e.allDay,time:e.allDay?'09:00':e.time||'09:00',end:parseDate(day).getDay()===5&&minute(e.end||(e.allDay?'18:00':addMinutes(e.time||'09:00',30)))>720?'12:00':e.end||(e.allDay?'18:00':addMinutes(e.time||'09:00',30)),work:isCalendarWork(e),category:typeClass(e),editable:!team&&!e.readonly&&e.owner===cloud.identity.name&&e.center===cloud.identity.center}))) }},
  navigate(date){if(!cloud.active||!/^\d{4}-\d{2}-\d{2}$/.test(date||''))return;const next=parseDate(date);if(!next||Number.isNaN(+next)||dateKey(next)!==date)return;if(sharedState.open||executiveState.open)return;focusDate=next;mobileMonthSelected=date;render();},
  edit(id){if(!cloud.active||!cloud.identity||['teamDay','teamLeave'].includes(currentView))return;const e=model.events.find(x=>x.id===id&&x.center===cloud.identity.center&&x.owner===cloud.identity.name&&!x.readonly);if(e)openEditor(e.date,e.time,e.id,e.owner);},
  add(date,kind){if(!cloud.active||['teamDay','teamLeave'].includes(currentView))return;this.navigate(date);$(kind==='work'?'addWork':'quickEntryOpen').click();},
