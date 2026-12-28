@@ -51,7 +51,27 @@ function init(){
    for(let i=0;i<5;i++){const td=document.createElement('td'),list=forDay(s.dates[index*5+i]);count+=list.length;td.append(box(list));tr.append(td);}if(count)head.append(tr);
   });
   calendar.querySelectorAll('.monthday[data-date]').forEach(day=>{const list=forDay(day.dataset.date);if(list.length)day.append(box(list))});
-  calendar.querySelectorAll('.day-agenda').forEach(agenda=>{const date=s.view==='personalDay'?s.date:(agenda.querySelector('.agenda-head strong')?.textContent||'').slice(0,10),list=forDay(date);if(list.length)agenda.querySelector('.agenda-head')?.after(box(list));});
+  // Mobile day/week has previous/current/next pages at the same time.
+  // The page's own date is the only authority; never fall back to the focus date.
+  calendar.querySelectorAll('.day-agenda').forEach(agenda=>{
+   const header=agenda.querySelector('.agenda-head'),date=(header?.querySelector('strong')?.textContent||'').slice(0,10);
+   if(!header||!window.PrivatePlanner.validDate(date))return;
+   const list=forDay(date);if(list.length)header.after(box(list));
+  });
+  // The mobile month grid is separate from the desktop monthday markup.
+  // Counts identify dates without exposing client names in the small grid.
+  if(s.view==='personalMonth'){
+   calendar.querySelectorAll('.mobile-month-cell[data-mobile-month-date]').forEach(cell=>{
+    const date=cell.dataset.mobileMonthDate;if(!window.PrivatePlanner.validDate(date))return;
+    const list=forDay(date);if(!list.length)return;
+    const count=document.createElement('small');count.className='together-added no-print';count.textContent='함께 '+list.length+'건';cell.append(count);
+   });
+   calendar.querySelectorAll('.mobile-month-detail').forEach(detail=>{
+    const date=detail.querySelector('[data-mobile-month-open]')?.dataset.mobileMonthOpen;
+    if(!window.PrivatePlanner.validDate(date))return;
+    const list=forDay(date);if(list.length)detail.querySelector('.mobile-month-events')?.after(box(list));
+   });
+  }
  }
  async function refresh(force=false){
   const s=snapshot(),next=eligible(s);
