@@ -159,6 +159,29 @@ function renderConsultWatch(today=keyDate(new Date())){
   +(due.length>16?'<small>그 외 '+(due.length-16)+'명은 전체 내담자 목록에서 확인하세요.</small>':'')
   +(unknown.length?'<p class="client-queue-hint">미등록 '+unknown.length+'명은 상담을 실시하지 않았다는 뜻이 아닙니다. 과거 이력이 아직 연결되지 않았을 수 있습니다.</p>':'');
 }
+function openConsultWatch(event){
+ const host=$('clientConsultWatchBody'),button=event.target?.closest?.('button[data-edit]');
+ if(!host||!button||!host.contains(button))return;
+ if(!userId||!identity||!loaded||loading||busy||activityError){message('상담 이력과 로그인 상태를 확인한 후 다시 시도하세요.',true);return}
+ const id=button.dataset.edit,found=rows.filter(r=>r?.id===id);
+ if(typeof id!=='string'||!id||found.length!==1||found[0].kind!=='iap'||(Object.prototype.hasOwnProperty.call(found[0],'user_id')&&found[0].user_id!==userId)||typeof found[0].payload?.regNo!=='string'||!A.validReg(found[0].payload.regNo)){
+  message('본인 내담자 일정을 한 건으로 확인하지 못했습니다. 새로고침 후 다시 확인하세요.',true);return;
+ }
+ // Existing production history renderer accepts row ID alone. Do not open it through
+ // this new action if any displayed evidence is not unambiguously this owner/registration.
+ const row=found[0],reg=A.normalizeReg(row.payload.regNo),today=keyDate(new Date());
+ try{
+  const visible=activityRows.filter(x=>x&&(x.client_id?x.client_id===row.id:A.normalizeReg(x.reg_no)===reg));
+  const legacy=visible.some(x=>!x.client_id);
+  const uniqueReg=rows.filter(r=>r?.kind==='iap'&&A.normalizeReg(r.payload?.regNo)===reg).length===1;
+  if((legacy&&!uniqueReg)||visible.some(x=>x.user_id!==userId||typeof x.reg_no!=='string'||!A.validReg(x.reg_no)||A.normalizeReg(x.reg_no)!==reg||!['consultation','date_change','status_change'].includes(x.activity_type)||!A.validDate(x.activity_date)||x.activity_date>today)){
+   message('등록번호·담당자 또는 상담 이력 연결을 확인한 뒤 다시 시도하세요.',true);return;
+  }
+  const check=A.attention(rows,activityRows,today).find(x=>x.row===row),last=visible.filter(x=>x.activity_type==='consultation').reduce((d,x)=>x.activity_date>d?x.activity_date:d,'');
+  if(!check?.due||!last||check.last!==last||A.daysBetween(last,today)<21){message('현재 21일 경과 확인 대상이 아닙니다. 목록을 다시 확인해 주세요.',true);return}
+ }catch{message('상담 이력을 다시 불러온 뒤 확인하세요.',true);return}
+ openEditor(row);
+}
 function renderConsultHistory(row){
  const list=$('consultHistoryList'),count=$('consultHistoryCount');if(!list||!count)return;
  if(activityError){count.textContent='· 조회 불가';list.textContent=activityError;return}
@@ -428,7 +451,7 @@ async function boot(){
  const workspace=$('workspace'),searchBar=workspace.querySelector('.client-search-bar'),filterPanel=workspace.querySelector('.filter-panel'),resultPanel=$('resultSection');
  workspace.insertBefore(searchBar,filterPanel);workspace.insertBefore(filterPanel,$('clientOverview'));workspace.insertBefore(resultPanel,$('clientOverview'));
  const tools=document.createElement('details');tools.className='client-source-fold';const title=document.createElement('summary');title.textContent='IAP 연동 · 내담자 등록 · 자료 보완 관리';tools.append(title,workspace.querySelector('.client-intake'));if($('clientSyncHealth'))tools.append($('clientSyncHealth'));workspace.insertBefore(tools,workspace.querySelector('.roster'));
- initImport();$('autoIap').onchange=()=>{if(!userId)return;try{localStorage.setItem('goodjob_client_iap_auto_v1:'+userId,$('autoIap').checked?'1':'0')}catch{}if($('autoIap').checked)autoSyncIap();};$('clientOverview').onclick=e=>{const b=e.target.closest('[data-client-queue]');if(b){queue=b.dataset.clientQueue;$('onlyHighlighted').checked=false;filter='all';paint()}};$('onlyHighlighted').onchange=()=>{queue=$('onlyHighlighted').checked?'highlighted':'soon';filter='all';paint()};$('clientAttention').onclick=e=>{const b=e.target.closest('[data-edit]');if(b)openEditor(rows.find(r=>r.id===b.dataset.edit))};$('timeline').onchange=e=>{const star=e.target.closest('[data-highlight-event]');if(star)saveEventHighlight(star);};
+ initImport();$('autoIap').onchange=()=>{if(!userId)return;try{localStorage.setItem('goodjob_client_iap_auto_v1:'+userId,$('autoIap').checked?'1':'0')}catch{}if($('autoIap').checked)autoSyncIap();};$('clientOverview').onclick=e=>{const b=e.target.closest('[data-client-queue]');if(b){queue=b.dataset.clientQueue;$('onlyHighlighted').checked=false;filter='all';paint()}};$('onlyHighlighted').onchange=()=>{queue=$('onlyHighlighted').checked?'highlighted':'soon';filter='all';paint()};$('clientAttention').onclick=e=>{const b=e.target.closest('[data-edit]');if(b)openEditor(rows.find(r=>r.id===b.dataset.edit))};$('clientConsultWatchBody')?.addEventListener('click',openConsultWatch);$('timeline').onchange=e=>{const star=e.target.closest('[data-highlight-event]');if(star)saveEventHighlight(star);};
  $('remainingEvents').onchange=lifecyclePreview;$('clientStatus').onchange=()=>renderLifecycle(true);$('statusDate').onchange=()=>renderLifecycle(true);$('lifecycleSection').addEventListener('toggle',()=>{if($('lifecycleSection').open)renderLifecycle()});$('restoreEvents').onclick=()=>{$('clientStatus').value='active';renderLifecycle(true);$('changeReason').focus()};$('clientForm').addEventListener('change',e=>{if(!e.target.closest('#lifecycleSection'))renderLifecycle()});
  $('month').value=keyDate(new Date()).slice(0,7);$('cycleFields').innerHTML=Array.from({length:6},(_,i)=>'<label>'+(i+1)+'회차'+(i===0?' · 수립일':' 지정일')+'<input type="date" id="cycle'+i+'"></label>').join('');
  for(let i=0;i<6;i++)$('cycle'+i).onchange=cycleSummary;
