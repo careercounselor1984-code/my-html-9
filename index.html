@@ -3886,16 +3886,16 @@ function alertDraw(){
  $('alertReadAll').disabled=!unseen.some(x=>x.source!=='energy');
  alertBridgeUpdate();
  $('alertItems').innerHTML=unseen.length?unseen.map(x=>{
-  const source=x.source==='saveerror'?'직원 일정 저장 오류':x.source==='energy'?'에너지고 출입 신청':x.source==='report'?'직원 일정 종합보고':x.source==='work'?'직원 연차·외부일정':x.source==='arrival'?'내담자 도착':x.source==='shared'?'팀 공유 일정':x.source==='board'?'공용 게시판':'공통 공지·행사';
+  const source=x.source==='saveerror'?'직원 일정 저장 오류':x.source==='energy'?'에너지고 출입 신청':x.source==='report'?'직원 일정 종합보고':x.source==='work'?'직원 연차·외부일정':x.source==='arrival'?'내담자 도착':x.source==='shared'?'팀 공유 일정':x.source==='board'?(x.legacyBoard?'이전 공용 게시판 · 원문 제공 종료':'센터 게시판'):'공통 공지·행사';
   const scope=x.scope==='전체'||x.scope==='all'?'전체 지사':x.scope;
-  return '<article class="alert-item"><strong>'+escapeHtml(x.title||'새 업무 알림')+'</strong><p>'+escapeHtml(source+' · '+scope+(x.date?' · '+x.date:''))+'</p><div><button type="button" data-alert-open="'+escapeHtml(x.key)+'">내용 보기</button><button type="button" data-alert-ack="'+escapeHtml(x.key)+'">'+(x.source==='energy'?'학교 등록 완료 ✓':x.source==='work'||x.source==='report'||x.source==='arrival'?'확인 ✓':'읽음')+'</button></div></article>';
+  return '<article class="alert-item"><strong>'+escapeHtml(x.title||'새 업무 알림')+'</strong><p>'+escapeHtml(source+' · '+scope+(x.date?' · '+x.date:''))+'</p><div><button type="button" data-alert-open="'+escapeHtml(x.key)+'">'+(x.source==='board'?'현재 센터 게시판 열기':'내용 보기')+'</button><button type="button" data-alert-ack="'+escapeHtml(x.key)+'">'+(x.source==='energy'?'학교 등록 완료 ✓':x.source==='work'||x.source==='report'||x.source==='arrival'?'확인 ✓':'읽음')+'</button></div></article>';
  }).join(''):'<div class="executive-empty">새 알림이 없습니다.</div>';
 }
 
 /* Companion board is the existing organization-wide Apps Script bulletin system.
    Fetches only recent list metadata, never passwords or session tokens. */
 const BOARD_LIST_URL='https://script.google.com/macros/s/AKfycbwwL1k5Nm82FzuZNh58zFSZu5jbF4ttgCWrkrxsQ8_um2WIxDhqyJJSTQyFcgaHobqSUw/exec';
-const BOARD_WEB_URL='https://careercounselor1984-code.github.io/my-html-4/';
+const BOARD_WEB_URL=new URL('./board.html',location.href).href;
 async function alertBoardFetch(){
  let timeout;
  const controller=new AbortController();
@@ -3914,7 +3914,7 @@ async function alertBoardFetch(){
   const items=recent.map(x=>{
    const epoch=new Date(x.updatedAt||x.createdAt).getTime();
    return {key:'board:'+String(x.id).slice(0,100)+':'+epoch,
-    source:'board',important:x.important===true||x.pinned===true,scope:String(x.scope||x.center||'전체').trim(),kind:String(x.category||'게시판'),
+    source:'board',legacyBoard:true,important:x.important===true||x.pinned===true,scope:String(x.scope||x.center||'전체').trim(),kind:String(x.category||'게시판'),
     title:String(x.title).slice(0,100),date:String(x.updatedAt||x.createdAt).slice(0,10),seen:false};
   }).filter(x=>x.key.length<=180);
   if(items.length){
@@ -4083,12 +4083,13 @@ function alertInitialize(){
     else{if($('alertDialog').open)$('alertDialog').close();await energySchoolOpen()}
     return;
   }
+  // The board may be a different source from the legacy notice. Opening its list is not proof the notice was read.
+  if(item.source==='board'&&button.dataset.alertOpen){window.open(BOARD_WEB_URL,'_blank','noopener,noreferrer');return;}
   try{await alertAck([key])}catch(err){alert('읽음 처리 실패: '+err.message);return}
   if(!button.dataset.alertOpen)return;
   if($('alertDialog').open)$('alertDialog').close();
   if(item.source==='shared')await sharedOpen();
   else if(item.source==='saveerror')await managerSaveIssueOpen();
-  else if(item.source==='board')window.open(BOARD_WEB_URL,'_blank','noopener,noreferrer');
   else if(item.source==='report')await workReportOpen(item.kind==='월간'?'month':item.kind==='주간'?'week':'day');
   else if(item.source==='work')await workReportOpen('day');
   else if(item.source==='arrival'){if(!['personalDay','personalWeek'].includes(currentView))changeView('personalDay');}
@@ -5763,8 +5764,8 @@ if ('serviceWorker' in navigator && (location.protocol==='https:' || location.ho
 <script src="./calendar-workspace.js?v=20261104-compact-1"></script>
 <link rel="stylesheet" href="./calendar-together.css?v=20261111-2">
 <script src="./private-planner.js"></script>
-<script src="./client-deadlines.js"></script>
-<script src="./clients.js?v=20261111-1"></script>
+<script src="./client-deadlines.js?v=20270102-fresh-cache-v99"></script>
+<script src="./clients.js?v=20270102-fresh-cache-v99"></script>
 <script src="./calendar-together.js?v=20261228-mobile-date-overlay1"></script>
 <script src="./schedule-work-blocks.js?v=20261025-1"></script>
 <script src="./client-auto-background.js?v=20261025-1"></script>
